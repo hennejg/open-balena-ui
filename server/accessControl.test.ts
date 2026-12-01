@@ -66,7 +66,7 @@ const records: Record<string, Array<Record<string, unknown>>> = {
     { 'id': 701, 'user': 2, 'public key': 'self' },
     { 'id': 702, 'user': 4, 'public key': 'other' },
   ],
-  'user-has-direct access to-application': [],
+  'user-has direct access to-application': [],
   'api key-has-role': [],
   'api key-has-permission': [],
 };

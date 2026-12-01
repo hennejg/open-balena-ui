@@ -81,7 +81,7 @@ const legacyContextResponse = (url: URL): Response | undefined => {
 
 test('failed user deletion restores every removed authorization relation', async () => {
   const relationRecords = new Map([
-    ['user-has-direct access to-application', [{ 'id': 11, 'user': 2, 'has direct access to-application': 31 }]],
+    ['user-has direct access to-application', [{ 'id': 11, 'user': 2, 'has direct access to-application': 31 }]],
     ['user-has-permission', [{ id: 12, user: 2, permission: 32 }]],
     ['user-has-public key', [{ 'id': 13, 'user': 2, 'public key': 'ssh-ed25519 test' }]],
     ['user-has-role', [{ id: 14, user: 2, role: 33 }]],
@@ -249,5 +249,69 @@ test('access-context action reports intentional legacy global access', async () 
       ownActorId: 10,
       manageableApiKeyIds: [],
     });
+  });
+});
+
+const createUserFetch =
+  (requests: string[], roleAssignmentStatus: number): typeof fetch =>
+  async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    const resource = decodeURIComponent(url.pathname.slice(1));
+    const roleIds: Record<string, number> = { 'eq.named-user-api-key': 2, 'eq.default-user': 4 };
+    const roleId = resource === 'role' ? roleIds[url.searchParams.get('name') ?? ''] : undefined;
+    if (method === 'GET' && roleId != null) return jsonResponse([{ id: roleId }]);
+    const legacyResponse = method === 'GET' ? legacyContextResponse(url) : undefined;
+    if (legacyResponse) return legacyResponse;
+
+    const body = init?.body ? String(init.body) : '';
+    requests.push(
+      `${method} ${resource}${[...url.searchParams].map(([key, value]) => ` ${key}=${value}`).join('')} ${body}`.trim(),
+    );
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    const created: Record<string, Response> = {
+      'actor': jsonResponse({ id: 30 }, 201),
+      'api key': jsonResponse({ id: 40 }, 201),
+      'api key-has-role': new Response(null, { status: 201 }),
+      'user': jsonResponse({ id: 50, username: 'new-user' }, 201),
+      'user-has-role': jsonResponse({ id: 60 }, roleAssignmentStatus),
+    };
+    if (method === 'POST' && created[resource]) return created[resource];
+    throw new Error(`Unexpected upstream request: ${method} ${url}`);
+  };
+
+const createUser = (url: string, authorization: string, requestFetch: typeof fetch) =>
+  requestFetch(`${url}/admin-db/actions/create-user`, {
+    method: 'POST',
+    headers: { 'Authorization': authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'new-user', email: 'new-user@example.test', password: 'Aa1!aaaa' }),
+  });
+
+test('user creation assigns the default-user role that open-balena-api requires for login', async () => {
+  const requests: string[] = [];
+  await withAdminDatabaseRoute(createUserFetch(requests, 201), async (url, authorization, requestFetch) => {
+    const response = await createUser(url, authorization, requestFetch);
+
+    assert.equal(response.status, 201);
+    assert.ok(requests.includes('POST user-has-role {"user":50,"role":4}'));
+  });
+});
+
+test('failed default-user role assignment removes the new user and its credential actor', async () => {
+  const requests: string[] = [];
+  await withAdminDatabaseRoute(createUserFetch(requests, 503), async (url, authorization, requestFetch) => {
+    const response = await createUser(url, authorization, requestFetch);
+
+    assert.notEqual(response.status, 201);
+    assert.deepEqual(
+      requests.filter((request) => request.startsWith('DELETE')),
+      [
+        'DELETE user id=eq.50',
+        'DELETE api key-has-permission api key=eq.40',
+        'DELETE api key-has-role api key=eq.40',
+        'DELETE api key id=eq.40',
+        'DELETE actor id=eq.30',
+      ],
+    );
   });
 });

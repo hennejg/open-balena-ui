@@ -349,15 +349,20 @@ const deleteCredentialActor = async (
   }
 };
 
-const provisionCredentialActor = async (
-  authorization: string,
-  role: string,
-): Promise<{ actorId: number; apiKeyId: number }> => {
+const requireRoleId = async (authorization: string, role: string): Promise<number> => {
   const roles = await databaseReader(authorization).list('role', new URLSearchParams({ name: `eq.${role}` }));
   const roleId = Number(roles[0]?.id);
   if (roles.length !== 1 || !Number.isInteger(roleId) || roleId <= 0) {
     throw new Error(`The required ${role} role does not exist.`);
   }
+  return roleId;
+};
+
+const provisionCredentialActor = async (
+  authorization: string,
+  role: string,
+): Promise<{ actorId: number; apiKeyId: number }> => {
+  const roleId = await requireRoleId(authorization, role);
   let actorId: number | undefined;
   let apiKeyId: number | undefined;
   try {
@@ -391,6 +396,7 @@ const provisionCredentialActor = async (
 router.post('/admin-db/actions/create-user', ...dosProtect, authorize, async (req, res) => {
   let actorId: number | undefined;
   let apiKeyId: number | undefined;
+  let userId: number | undefined;
   try {
     const authorization = req.headers.authorization!;
     const context = await buildAccessContext((res.locals as AuthorizedLocals).auth, databaseReader(authorization));
@@ -409,6 +415,8 @@ router.post('/admin-db/actions/create-user', ...dosProtect, authorize, async (re
     ) {
       throw new Error('A username, email, and password meeting the password policy are required.');
     }
+    // open-balena-api's own registration gives new users default-user; without it /login_ answers 401.
+    const defaultUserRoleId = await requireRoleId(authorization, 'default-user');
     ({ actorId, apiKeyId } = await provisionCredentialActor(authorization, 'named-user-api-key'));
     const user = await createRecord(authorization, 'user', {
       'actor': actorId,
@@ -417,8 +425,16 @@ router.post('/admin-db/actions/create-user', ...dosProtect, authorize, async (re
       'password': hashPassword(password),
       'jwt secret': base32Encode(randomBytes(20), 'RFC3548').toString(),
     });
+    userId = Number(user.id);
+    await createRecord(authorization, 'user-has-role', { user: userId, role: defaultUserRoleId });
     res.status(201).json(redactSecrets('user', user, context));
   } catch (error) {
+    if (userId != null) {
+      await fetch(`${getPostgrestUrl()}/${encodeURIComponent('user')}?id=eq.${userId}`, {
+        method: 'DELETE',
+        headers: requestHeaders(req.headers.authorization!),
+      });
+    }
     if (actorId != null || apiKeyId != null) {
       await deleteCredentialActor(req.headers.authorization!, actorId, apiKeyId);
     }
@@ -559,7 +575,7 @@ const deleteActorApiKeys = async (authorization: string, actorId: number): Promi
 };
 
 const USER_RELATION_RESOURCES = [
-  'user-has-direct access to-application',
+  'user-has direct access to-application',
   'user-has-permission',
   'user-has-public key',
   'user-has-role',

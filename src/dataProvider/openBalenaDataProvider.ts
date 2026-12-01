@@ -107,7 +107,7 @@ export const DIRECT_DB_RESOURCES = new Set([
   'role',
   'role-has-permission',
   'user',
-  'user-has-direct access to-application',
+  'user-has direct access to-application',
   'user-has-permission',
   'user-has-public key',
   'user-has-role',

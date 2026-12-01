@@ -21,7 +21,7 @@ const ORGANIZATION_SCOPED_RESOURCES = new Set([
   'organization',
   'organization membership',
   'user',
-  'user-has-direct access to-application',
+  'user-has direct access to-application',
   'user-has-permission',
   'user-has-public key',
   'user-has-role',
@@ -381,7 +381,7 @@ export const buildAccessContext = async (payload: JWTPayload, database: Database
         'organization membership': ids(ownMemberships, 'id'),
         'role': visibleRoleIds,
         'user': ownUserIds,
-        'user-has-direct access to-application': new Set(),
+        'user-has direct access to-application': new Set(),
         'user-has-permission': ids(ownPermissions, 'id'),
         'user-has-public key': ownPublicKeyIds,
         'user-has-role': ids(assignments, 'id'),
@@ -458,7 +458,7 @@ export const buildAccessContext = async (payload: JWTPayload, database: Database
       'organization': organizationIds,
       'organization membership': ids(memberships, 'id'),
       'user': userIds,
-      'user-has-direct access to-application': new Set(),
+      'user-has direct access to-application': new Set(),
       'user-has-permission': ids(userPermissions, 'id'),
       'user-has-public key': ids(userPublicKeys, 'id'),
       'user-has-role': ids(assignableUserRoles, 'id'),
@@ -597,7 +597,7 @@ export const authorizeMutationBody = (
       throw new Error('Only global administrators can assign direct user permissions.');
     case 'user-has-public key':
       break;
-    case 'user-has-direct access to-application':
+    case 'user-has direct access to-application':
       requireAllowedReference(record, 'user', userIds);
       requireAllowedReference(record, 'has direct access to-application', context.allowedApplicationIds);
       break;
